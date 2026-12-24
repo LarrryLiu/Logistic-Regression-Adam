@@ -1,0 +1,80 @@
+# Logistic Regression with Mini-Batch Adam
+
+## Project Overview
+
+This project estimates the probability that a mushroom is poisonous from numeric and categorical attributes. It implements binary logistic regression and the Adam optimizer directly in NumPy. The full log-likelihood provides a check on progress while mini-batches supply the parameter updates.
+
+## Mathematical Background
+
+Let $A$ be the feature matrix with a leading column of ones, $z=A\theta$, and $p_i=\sigma(z_i)$. For independent Bernoulli observations, maximum likelihood estimation maximizes
+
+$$
+\ell(\theta)=\sum_{i=1}^n [y_i z_i-\log(1+e^{z_i})].
+$$
+
+Differentiating each term with respect to its score gives $y_i-p_i$. Applying the chain rule yields $\nabla\ell=A^\top(y-p)$. The code minimizes $-\ell$ without a regularization penalty. For a batch $B$ it uses
+
+$$
+g_t=\frac{n}{|B|}A_B^\top(p_B-y_B).
+$$
+
+The scaling puts the gradient on the same scale as the summed objective. With all rows in the batch, this is the full loss gradient.
+
+## Optimization Method
+
+Adam tracks the first and uncentered second moments of the gradient. Products and square roots below act componentwise.
+
+$$
+m_t=\beta_1 m_{t-1}+(1-\beta_1)g_t,\qquad
+v_t=\beta_2 v_{t-1}+(1-\beta_2)g_t^2
+$$
+
+$$
+\theta_t=\theta_{t-1}-\alpha
+\frac{m_t/(1-\beta_1^t)}{\sqrt{v_t/(1-\beta_2^t)}+\epsilon}.
+$$
+
+The default batch size is 128, with learning rate 0.001, moment decay rates 0.9 and 0.999, and denominator offset $10^{-8}$. Training starts at zero and cycles through a single seeded shuffle. Negative row indices allow a batch to span the end and beginning of the array.
+
+## Implementation
+
+- **func_llh** evaluates the signed logistic losses with NumPy's logaddexp to avoid overflow.
+- **mini_batch_grad_llh** clips logits to $[-700,700]$ before exponentiation and computes the intercept and slope gradients.
+- **adam** stores the parameter trajectory. When the next batch wraps, it stops if the full loss decreases by less than $10^{-8}$. A loss increase also triggers this rule, and the final iterate is returned. There is no iteration cap.
+- **logistic_prediction** assigns a probability of 0.5 or higher to the positive class.
+
+## Dataset Description
+
+Supply a headered, semicolon-delimited CSV. The first column must contain the exact label *poisonous* for positive examples. Every other value maps to zero, so validate the labels before fitting. Numeric predictors retain their original scale. Each categorical predictor uses its first sorted value as the reference category. Empty strings are preserved.
+
+Load the table once before splitting so the feature columns match. For an independent evaluation, fit the category mapping on training data only. The dataset is excluded from the repository.
+
+## Installation and Usage
+
+From the repository root, create a Python environment and install the dependencies.
+
+~~~bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+~~~
+
+Place your CSV at `data/mushrooms.csv` and run this example from the repository root. The module exposes functions, so executing main.py alone produces no output.
+
+~~~bash
+python - <<'PY'
+from main import accuracy, load_data, logit, logistic_prediction
+
+X, y = load_data("data/mushrooms.csv", seed=42)
+cut = int(0.8 * len(y))
+theta = logit(X[:cut], y[:cut])
+predictions = logistic_prediction(X[cut:], theta)
+print("Holdout accuracy:", accuracy(y[cut:], predictions))
+PY
+~~~
+
+The 80/20 split is an example. The source accepts any compatible training arrays.
+
+## Academic Context
+
+Developed for Nonlinear Optimization in the BSc Econometrics & Operations Research programme at Erasmus University Rotterdam. The implementation connects likelihood differentiation with stochastic optimization and numerical stability.
